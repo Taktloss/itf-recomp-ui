@@ -18052,7 +18052,9 @@ std::string asset(const char* rel) {
         return launcher_directory_utf8_bytes(root.parent_path()/std::filesystem::u8path(path));
     }
 
-#if defined(__ANDROID__)
+#if defined(__ANDROID__) && defined(LNG_SDL3)
+    const char* base = SDL_GetAndroidInternalStoragePath();
+#elif defined(__ANDROID__)
     const char* base = SDL_AndroidGetInternalStoragePath();
 #else
     const char* base = SDL_GetBasePath();

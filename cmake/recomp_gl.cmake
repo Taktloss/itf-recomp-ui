@@ -34,6 +34,12 @@ function(recomp_resolve_gl out_var)
         set(${out_var} opengl32 PARENT_SCOPE)
         return()
     endif()
+    if(ANDROID)
+        # No desktop GL on Android: the NDK ships GLES and EGL. GLESv3 also
+        # exports the GLES2 entry points the imgui GLES2 path uses.
+        set(${out_var} GLESv3 EGL PARENT_SCOPE)
+        return()
+    endif()
 
     find_package(OpenGL REQUIRED)
 
