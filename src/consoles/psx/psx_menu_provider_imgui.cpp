@@ -20,7 +20,9 @@
 #endif
 
 #include <cfloat>
+#include <cmath>
 #include <cstdint>
+#include <vector>
 
 namespace rui_psx {
 namespace {
@@ -29,6 +31,27 @@ ImGuiContext *g_ctx = nullptr;   // GL thread
 bool g_gl_ready = false;
 uint64_t g_last_ns = 0;
 unsigned g_pad_held = 0;         // main thread
+
+// Touch and mouse. The main thread queues taps and drags in window-relative
+// coordinates (0..1); draw() feeds them to ImGui as a touch-screen mouse.
+// Between taps the pointer stays off-screen, so hover never moves the
+// selection under a keyboard or pad player. A drag scrolls the list under
+// the finger and cancels the tap.
+enum PointerKind { POINTER_MOVE, POINTER_DOWN, POINTER_UP, POINTER_CANCEL };
+struct PointerEvent { float x, y; PointerKind kind; bool touch; };
+std::vector<PointerEvent> g_pointer_queue;  // under lock()
+#if defined(LNG_SDL3)
+SDL_FingerID g_finger = 0;       // main thread: the finger driving the menu
+bool g_mouse_down = false;       // main thread
+#endif
+bool g_pointer_active = false;   // GL thread: a press is in progress
+bool g_pointer_drag = false;     // GL thread: this press became a drag
+ImVec2 g_pointer_start;          // GL thread
+ImVec2 g_pointer_last;           // GL thread
+
+void queue_pointer(float x, float y, PointerKind kind, bool touch) {
+    if (g_pointer_queue.size() < 256) g_pointer_queue.push_back({x, y, kind, touch});
+}
 
 #if defined(LNG_SDL3)
 constexpr unsigned kBack = 1u << SDL_GAMEPAD_BUTTON_BACK;
@@ -94,10 +117,53 @@ int sdl_event(const void *p) {
         }
         return 1;
     }
-    if (!open) return 0;
+    if (!open) {
+        g_finger = 0;
+        g_mouse_down = false;
+        return 0;
+    }
+    switch (e.type) {
+    case SDL_EVENT_FINGER_DOWN:
+        if (!g_finger) {
+            g_finger = e.tfinger.fingerID;
+            queue_pointer(e.tfinger.x, e.tfinger.y, POINTER_DOWN, true);
+        }
+        return 1;
+    case SDL_EVENT_FINGER_MOTION:
+        if (e.tfinger.fingerID == g_finger) queue_pointer(e.tfinger.x, e.tfinger.y, POINTER_MOVE, true);
+        return 1;
+    case SDL_EVENT_FINGER_UP: case SDL_EVENT_FINGER_CANCELED:
+        if (e.tfinger.fingerID == g_finger) {
+            g_finger = 0;
+            queue_pointer(e.tfinger.x, e.tfinger.y,
+                          e.type == SDL_EVENT_FINGER_UP ? POINTER_UP : POINTER_CANCEL, true);
+        }
+        return 1;
+    case SDL_EVENT_MOUSE_BUTTON_DOWN: case SDL_EVENT_MOUSE_BUTTON_UP: case SDL_EVENT_MOUSE_MOTION: {
+        // Touch also arrives as synthetic mouse events; the finger path has it.
+        const SDL_MouseID which = e.type == SDL_EVENT_MOUSE_MOTION ? e.motion.which : e.button.which;
+        const SDL_WindowID wid = e.type == SDL_EVENT_MOUSE_MOTION ? e.motion.windowID : e.button.windowID;
+        if (which == SDL_TOUCH_MOUSEID) return 1;
+        if (e.type != SDL_EVENT_MOUSE_MOTION && e.button.button != SDL_BUTTON_LEFT) return 1;
+        if (e.type == SDL_EVENT_MOUSE_MOTION && !g_mouse_down) return 1;
+        SDL_Window *win = SDL_GetWindowFromID(wid);
+        int w = 0, h = 0;
+        if (!win || !SDL_GetWindowSize(win, &w, &h) || w <= 0 || h <= 0) return 1;
+        const float x = e.type == SDL_EVENT_MOUSE_MOTION ? e.motion.x : e.button.x;
+        const float y = e.type == SDL_EVENT_MOUSE_MOTION ? e.motion.y : e.button.y;
+        const PointerKind kind = e.type == SDL_EVENT_MOUSE_MOTION ? POINTER_MOVE
+            : e.type == SDL_EVENT_MOUSE_BUTTON_DOWN ? POINTER_DOWN : POINTER_UP;
+        if (kind == POINTER_DOWN) g_mouse_down = true;
+        if (kind == POINTER_UP) g_mouse_down = false;
+        queue_pointer(x / (float)w, y / (float)h, kind, false);
+        return 1;
+    }
+    default:
+        break;
+    }
     switch (e.type) {  // the game sees no input while the menu is open
     case SDL_EVENT_KEY_UP: case SDL_EVENT_TEXT_INPUT: case SDL_EVENT_GAMEPAD_AXIS_MOTION:
-    case SDL_EVENT_MOUSE_BUTTON_DOWN: case SDL_EVENT_MOUSE_BUTTON_UP: case SDL_EVENT_MOUSE_WHEEL:
+    case SDL_EVENT_MOUSE_WHEEL:
         return 1;
     default:
         return 0;
@@ -107,6 +173,53 @@ int sdl_event(const void *p) {
     return 0;  // SDL2 hosts: drive it with recomp_ui_psx_menu_input()
 #endif
 }
+
+namespace {
+
+// GL thread, lock() held, g_ctx current: hand queued taps and drags to ImGui.
+void feed_pointer(ImGuiIO &io, float w, float h) {
+    // A finger must travel this far before a press counts as a drag.
+    const float slop = std::fmax(12.0f, std::fmin(w, h) * 0.02f);
+    // ImGui scrolls 5 font heights per wheel step (about; the menu may
+    // scale its fonts, then the list moves a little faster or slower).
+    const float font = io.Fonts && io.Fonts->Fonts.Size > 0
+        ? io.Fonts->Fonts[0]->FontSize * io.FontGlobalScale : 13.0f;
+    const float wheel_px = std::fmax(1.0f, 5.0f * font);
+    for (const PointerEvent &e : g_pointer_queue) {
+        const ImVec2 at(e.x * w, e.y * h);
+        io.AddMouseSourceEvent(e.touch ? ImGuiMouseSource_TouchScreen : ImGuiMouseSource_Mouse);
+        if (e.kind == POINTER_DOWN) {
+            g_pointer_active = true;
+            g_pointer_drag = false;
+            g_pointer_start = g_pointer_last = at;
+            io.AddMousePosEvent(at.x, at.y);
+            io.AddMouseButtonEvent(0, true);
+            continue;
+        }
+        if (!g_pointer_active) continue;
+        if (e.kind == POINTER_MOVE) {
+            if (!g_pointer_drag && std::fabs(at.y - g_pointer_start.y) > slop) g_pointer_drag = true;
+            if (g_pointer_drag) {
+                io.AddMousePosEvent(at.x, at.y);  // keep the list under the finger hovered
+                io.AddMouseWheelEvent(0.0f, (at.y - g_pointer_last.y) / wheel_px);
+            }
+            g_pointer_last = at;
+            continue;
+        }
+        // Release or cancel. A drag or a cancel must not activate the
+        // control under the finger: leave it before letting go.
+        if (g_pointer_drag || e.kind == POINTER_CANCEL) io.AddMousePosEvent(-FLT_MAX, -FLT_MAX);
+        else io.AddMousePosEvent(at.x, at.y);
+        io.AddMouseButtonEvent(0, false);
+        g_pointer_active = false;
+    }
+    g_pointer_queue.clear();
+    // Keyboard/controller driven between taps: no mouse position, so hover
+    // never moves the model's selection under the player.
+    if (!g_pointer_active) io.AddMousePosEvent(-FLT_MAX, -FLT_MAX);
+}
+
+}  // namespace
 
 void draw(int w, int h) {
     std::lock_guard<std::mutex> lk(lock());
@@ -124,9 +237,7 @@ void draw(int w, int h) {
     ImGuiIO &io = ImGui::GetIO();
     io.DisplaySize = ImVec2((float)w, (float)h);
     io.DisplayFramebufferScale = ImVec2(1, 1);
-    // Keyboard/controller driven: no mouse position, so hover never moves the
-    // model's selection under the player.
-    io.AddMousePosEvent(-FLT_MAX, -FLT_MAX);
+    feed_pointer(io, (float)w, (float)h);
     const uint64_t now = SDL_GetPerformanceCounter();
     const uint64_t frequency = SDL_GetPerformanceFrequency();
     io.DeltaTime = g_last_ns && now > g_last_ns && frequency

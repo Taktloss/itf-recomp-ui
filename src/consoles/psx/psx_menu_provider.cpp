@@ -402,6 +402,11 @@ int p_attach(void *, void *, void *, const PsxMenuHost *host) {
     cfg.menu.callbacks.run_action = cb_action;
     cfg.menu.callbacks.is_enabled = cb_enabled;
     cfg.menu.callbacks.visibility_changed = cb_visibility;
+#if defined(__ANDROID__)
+    // Phone and tablet: large rows, -/+ buttons, tap and drag (the ImGui
+    // presentation feeds fingers to the menu).
+    cfg.menu.presentation_flags |= RECOMP_RUNTIME_UI_PRESENTATION_TOUCH_FRIENDLY;
+#endif
     cfg.features = RECOMP_RUNTIME_UI_STANDARD_FULLSCREEN | RECOMP_RUNTIME_UI_STANDARD_PAUSE_IN_MENU |
                    RECOMP_RUNTIME_UI_STANDARD_RESUME | RECOMP_RUNTIME_UI_STANDARD_RETURN_TO_LAUNCHER |
                    RECOMP_RUNTIME_UI_STANDARD_QUIT;
