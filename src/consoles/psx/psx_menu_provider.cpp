@@ -74,6 +74,7 @@ const char *const kAaChoices[] = {"Off", "FXAA", "FXAA (high quality)"};
 const char *const kSmoothChoices[] = {"Game default", "Smooth", "Sharp"};
 const char *const kTextureChoices[] = {"Game default", "Nearest", "Bilinear", "xBR"};
 const char *const kDitherChoices[] = {"Off (true colour)", "Console", "Fine"};
+const char *const kUpscaleChoices[] = {"Off", "FSR 1", "Sharpen"};
 enum { REINSERT, CONTROLLER_PORT, LOOK_FIRST };
 const RecompRuntimeUiItem g_session_rows[] = {
     {"media.reinsert", "Disc", "Reinsert current disc", "Open and close the lid with the same disc.",
@@ -109,6 +110,12 @@ const RecompRuntimeUiItem g_session_rows[] = {
     {"display.dithering", "Display", "Dithering",
      "The console's dither pattern. Off shows true colour; Fine dithers at the internal resolution.",
      RECOMP_RUNTIME_UI_CHOICE, 0, 2, 1, kDitherChoices, 3, nullptr},
+#if defined(PSX_MENU_HOST_HAS_POST_SHADER_ROW)
+    {"graphics.upscaling", "Graphics", "Upscaling",
+     "FSR 1 scales a low internal resolution up to the window with sharp edges. Sharpen only "
+     "sharpens the finished picture.",
+     RECOMP_RUNTIME_UI_CHOICE, 0, 2, 1, kUpscaleChoices, 3, nullptr},
+#endif
 };
 constexpr size_t kSessionRowCount = sizeof g_session_rows / sizeof g_session_rows[0];
 RecompRuntimeUiItem g_items[sizeof g_extra / sizeof g_extra[0] + kSessionRowCount];
@@ -132,6 +139,9 @@ int session_of(const RecompRuntimeUiItem *item) {
         {"display.smoothing", PSX_MENU_SESSION_SMOOTHING},
         {"display.texture_filtering", PSX_MENU_SESSION_TEXTURE_FILTERING},
         {"display.dithering", PSX_MENU_SESSION_DITHERING},
+#if defined(PSX_MENU_HOST_HAS_POST_SHADER_ROW)
+        {"graphics.upscaling", PSX_MENU_SESSION_POST_SHADER},
+#endif
     };
     for (const auto &l : kLook)
         if (!std::strcmp(item->key, l.key)) return l.setting;

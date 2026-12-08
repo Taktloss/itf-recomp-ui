@@ -58,7 +58,12 @@ static int g_scale = 2, g_volume = 80, g_port = 0, g_reinserts = 0, g_fullscreen
 #if defined(PSX_MENU_HOST_HAS_LOOK_ROWS)
 static int g_look[32];
 static int g_restart_ok = 1;
-static int look_row(int s) { return s >= PSX_MENU_SESSION_RESTART_GAME && s <= PSX_MENU_SESSION_DITHERING; }
+static int look_row(int s) {
+#if defined(PSX_MENU_HOST_HAS_POST_SHADER_ROW)
+    if (s == PSX_MENU_SESSION_POST_SHADER) return 1;
+#endif
+    return s >= PSX_MENU_SESSION_RESTART_GAME && s <= PSX_MENU_SESSION_DITHERING;
+}
 static int look_at_restart(int s) {
     return s == PSX_MENU_SESSION_PGXP || s == PSX_MENU_SESSION_CRT_FILTER;
 }
@@ -282,6 +287,14 @@ int main() {
     CHECK(go("Display", "display.texture_filtering"));
     in(R); in(R);
     CHECK(g_look[PSX_MENU_SESSION_TEXTURE_FILTERING] == 2);
+#if defined(PSX_MENU_HOST_HAS_POST_SHADER_ROW)
+    // Upscaling: Off, FSR 1, Sharpen; live.
+    CHECK(go("Graphics", "graphics.upscaling"));
+    in(R);
+    CHECK(g_look[PSX_MENU_SESSION_POST_SHADER] == 1);
+    in(R);
+    CHECK(g_look[PSX_MENU_SESSION_POST_SHADER] == 2);
+#endif
     if (rui_psx::model()->in_section) in(B);
     in(B);
     CHECK(!p->is_open(p->ctx) && g_exit == -1);
