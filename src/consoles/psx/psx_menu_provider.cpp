@@ -75,6 +75,34 @@ const char *const kSmoothChoices[] = {"Game default", "Smooth", "Sharp"};
 const char *const kTextureChoices[] = {"Game default", "Nearest", "Bilinear", "xBR"};
 const char *const kDitherChoices[] = {"Off (true colour)", "Console", "Fine"};
 const char *const kUpscaleChoices[] = {"Off", "FSR 1", "Sharpen"};
+#if defined(PSX_MENU_HOST_HAS_PRESETS)
+// Graphics presets: the runtime's names (PsxMenuHost.preset_*), then
+// "Custom" for settings that match none. Filled at attach.
+constexpr int kMaxPresets = 8;
+const char *g_preset_choices[kMaxPresets + 1];
+RecompRuntimeUiItem g_preset_row = {
+    "graphics.preset", "Graphics", "Preset",
+    "Set several graphics options at once. Change single rows afterwards as you like; "
+    "Custom means the options match no preset.",
+    RECOMP_RUNTIME_UI_CHOICE, 0, 0, 1, g_preset_choices, 0, nullptr};
+// Rows: the presets, then one for the Preset row.
+int preset_rows() {
+    if (!g_host || !g_host->preset_count || !g_host->preset_label) return 0;
+    int count = g_host->preset_count();
+    if (count > kMaxPresets) count = kMaxPresets;
+    int n = 0;
+    for (int i = 0; i < count; ++i) {
+        const char *label = g_host->preset_label(i);
+        if (!label) break;
+        g_preset_choices[n++] = label;
+    }
+    if (n == 0) return 0;
+    g_preset_choices[n] = "Custom";
+    g_preset_row.maximum = n;
+    g_preset_row.choice_count = n + 1;
+    return 1;
+}
+#endif
 enum { REINSERT, CONTROLLER_PORT, LOOK_FIRST };
 const RecompRuntimeUiItem g_session_rows[] = {
     {"media.reinsert", "Disc", "Reinsert current disc", "Open and close the lid with the same disc.",
@@ -118,7 +146,7 @@ const RecompRuntimeUiItem g_session_rows[] = {
 #endif
 };
 constexpr size_t kSessionRowCount = sizeof g_session_rows / sizeof g_session_rows[0];
-RecompRuntimeUiItem g_items[sizeof g_extra / sizeof g_extra[0] + kSessionRowCount];
+RecompRuntimeUiItem g_items[sizeof g_extra / sizeof g_extra[0] + kSessionRowCount + 1];
 
 #if defined(PSX_MENU_HOST_HAS_SESSION)
 bool has_session() { return g_host && g_host->session_get && g_host->session_set && g_host->session_enabled; }
@@ -141,6 +169,9 @@ int session_of(const RecompRuntimeUiItem *item) {
         {"display.dithering", PSX_MENU_SESSION_DITHERING},
 #if defined(PSX_MENU_HOST_HAS_POST_SHADER_ROW)
         {"graphics.upscaling", PSX_MENU_SESSION_POST_SHADER},
+#endif
+#if defined(PSX_MENU_HOST_HAS_PRESETS)
+        {"graphics.preset", PSX_MENU_SESSION_PRESET},
 #endif
     };
     for (const auto &l : kLook)
@@ -387,7 +418,14 @@ int p_attach(void *, void *, void *, const PsxMenuHost *host) {
         if (discs > 0) g_items[n++] = g_session_rows[REINSERT];
         g_items[n++] = g_session_rows[CONTROLLER_PORT];
 #if defined(PSX_MENU_HOST_HAS_LOOK_ROWS)
-        for (size_t i = LOOK_FIRST; i < kSessionRowCount; ++i) g_items[n++] = g_session_rows[i];
+        for (size_t i = LOOK_FIRST; i < kSessionRowCount; ++i) {
+#if defined(PSX_MENU_HOST_HAS_PRESETS)
+            // The Preset row heads Graphics, before Internal resolution.
+            if (!std::strcmp(g_session_rows[i].key, "graphics.internal_resolution") && preset_rows())
+                g_items[n++] = g_preset_row;
+#endif
+            g_items[n++] = g_session_rows[i];
+        }
 #endif
     }
     cfg.extra_items = g_items;

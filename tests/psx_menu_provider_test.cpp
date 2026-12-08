@@ -62,11 +62,18 @@ static int look_row(int s) {
 #if defined(PSX_MENU_HOST_HAS_POST_SHADER_ROW)
     if (s == PSX_MENU_SESSION_POST_SHADER) return 1;
 #endif
+#if defined(PSX_MENU_HOST_HAS_PRESETS)
+    if (s == PSX_MENU_SESSION_PRESET) return 1;
+#endif
     return s >= PSX_MENU_SESSION_RESTART_GAME && s <= PSX_MENU_SESSION_DITHERING;
 }
 static int look_at_restart(int s) {
     return s == PSX_MENU_SESSION_PGXP || s == PSX_MENU_SESSION_CRT_FILTER;
 }
+#endif
+#if defined(PSX_MENU_HOST_HAS_PRESETS)
+static int h_preset_count(void) { return 2; }
+static const char *h_preset_label(int i) { return i == 0 ? "Alpha" : i == 1 ? "Beta" : nullptr; }
 #endif
 static int h_sess_enabled(int s) {
     if (s == PSX_MENU_SESSION_WINDOW_SCALE) return !g_fullscreen_host;
@@ -250,6 +257,9 @@ int main() {
     // With them: controller 1 port, window size, volume and reinsert.
     PsxMenuHost sh = make_host(0);
     sh.session_get = h_sess_get; sh.session_set = h_sess_set; sh.session_enabled = h_sess_enabled;
+#if defined(PSX_MENU_HOST_HAS_PRESETS)
+    sh.preset_count = h_preset_count; sh.preset_label = h_preset_label;
+#endif
     CHECK(p->attach(p->ctx, nullptr, nullptr, &sh) == 1);
     in(T);
     CHECK(go("Input", "input.controller_port"));
@@ -287,6 +297,12 @@ int main() {
     CHECK(go("Display", "display.texture_filtering"));
     in(R); in(R);
     CHECK(g_look[PSX_MENU_SESSION_TEXTURE_FILTERING] == 2);
+#if defined(PSX_MENU_HOST_HAS_PRESETS)
+    // Preset: the host's names, then Custom.
+    CHECK(go("Graphics", "graphics.preset"));
+    in(R);
+    CHECK(g_look[PSX_MENU_SESSION_PRESET] == 1);
+#endif
 #if defined(PSX_MENU_HOST_HAS_POST_SHADER_ROW)
     // Upscaling: Off, FSR 1, Sharpen; live.
     CHECK(go("Graphics", "graphics.upscaling"));
