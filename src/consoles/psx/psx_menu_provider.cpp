@@ -74,7 +74,8 @@ const char *const kAaChoices[] = {"Off", "FXAA", "FXAA (high quality)"};
 const char *const kSmoothChoices[] = {"Game default", "Smooth", "Sharp"};
 const char *const kTextureChoices[] = {"Game default", "Nearest", "Bilinear", "xBR"};
 const char *const kDitherChoices[] = {"Off (true colour)", "Console", "Fine"};
-const char *const kUpscaleChoices[] = {"Off", "FSR 1", "Sharpen"};
+const char *const kUpscaleChoices[] = {"Off", "FSR 1", "FSR 1 Balanced", "FSR 1 Performance",
+                                      "Sharpen"};
 #if defined(PSX_MENU_HOST_HAS_PRESETS)
 // Graphics presets: the runtime's names (PsxMenuHost.preset_*), then
 // "Custom" for settings that match none. Filled at attach.
@@ -140,9 +141,10 @@ const RecompRuntimeUiItem g_session_rows[] = {
      RECOMP_RUNTIME_UI_CHOICE, 0, 2, 1, kDitherChoices, 3, nullptr},
 #if defined(PSX_MENU_HOST_HAS_POST_SHADER_ROW)
     {"graphics.upscaling", "Graphics", "Upscaling",
-     "FSR 1 scales a low internal resolution up to the window with sharp edges. Sharpen only "
-     "sharpens the finished picture.",
-     RECOMP_RUNTIME_UI_CHOICE, 0, 2, 1, kUpscaleChoices, 3, nullptr},
+     "FSR 1 scales a low internal resolution up to the window with sharp edges. Balanced and "
+     "Performance run FSR at 75 % or 50 % of the window and stretch the rest: faster on "
+     "phones. Sharpen only sharpens the finished picture.",
+     RECOMP_RUNTIME_UI_CHOICE, 0, 4, 1, kUpscaleChoices, 5, nullptr},
 #endif
 };
 constexpr size_t kSessionRowCount = sizeof g_session_rows / sizeof g_session_rows[0];

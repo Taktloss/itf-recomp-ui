@@ -304,12 +304,12 @@ int main() {
     CHECK(g_look[PSX_MENU_SESSION_PRESET] == 1);
 #endif
 #if defined(PSX_MENU_HOST_HAS_POST_SHADER_ROW)
-    // Upscaling: Off, FSR 1, Sharpen; live.
+    // Upscaling: Off, FSR 1, FSR 1 Balanced, FSR 1 Performance, Sharpen; live.
     CHECK(go("Graphics", "graphics.upscaling"));
-    in(R);
-    CHECK(g_look[PSX_MENU_SESSION_POST_SHADER] == 1);
-    in(R);
-    CHECK(g_look[PSX_MENU_SESSION_POST_SHADER] == 2);
+    for (int v = 1; v <= 4; ++v) {
+        in(R);
+        CHECK(g_look[PSX_MENU_SESSION_POST_SHADER] == v);
+    }
 #endif
     if (rui_psx::model()->in_section) in(B);
     in(B);
